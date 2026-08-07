@@ -256,6 +256,12 @@ const getDashboard = async (req, res) => {
     const approvedOrders = await Order.countDocuments({ status: 'approved' });
     const totalShops = await ShopOwner.countDocuments({ is_active: true });
 
+    // Low stock items count
+    const lowStockItems = await Stock.countDocuments({
+      is_active: true,
+      $expr: { $lte: ['$quantity', '$low_stock_threshold'] }
+    });
+
     const revenueResult = await Order.aggregate([
       { $match: { status: 'approved' } },
       { $group: { _id: null, total: { $sum: '$total_amount' } } }
@@ -263,6 +269,25 @@ const getDashboard = async (req, res) => {
     const totalRevenue = revenueResult[0]?.total || 0;
 
     const recentOrders = await Order.find().sort({ createdAt: -1 }).limit(5);
+    const shops = await ShopOwner.find({ is_active: true }).sort({ createdAt: -1 });
+
+    // Brand stats aggregation
+    const brandStatsRaw = await Stock.aggregate([
+      { $match: { is_active: true } },
+      {
+        $group: {
+          _id: '$brand_name',
+          total_stock: { $sum: '$quantity' },
+          products: { $sum: 1 }
+        }
+      }
+    ]);
+
+    const brandStats = brandStatsRaw.map(b => ({
+      name: b._id || 'General',
+      total_stock: b.total_stock,
+      products: b.products
+    }));
 
     res.json({
       success: true,
@@ -271,6 +296,7 @@ const getDashboard = async (req, res) => {
         pendingOrders,
         approvedOrders,
         totalShops,
+        lowStockItems,
         totalRevenue,
         recentOrders: recentOrders.map(o => ({
           id: o._id,
@@ -278,7 +304,17 @@ const getDashboard = async (req, res) => {
           total_amount: o.total_amount,
           status: o.status,
           created_at: o.createdAt
-        }))
+        })),
+        shops: shops.map(s => ({
+          id: s._id,
+          shop_name: s.shop_name,
+          owner_name: s.owner_name,
+          shop_location: s.shop_location,
+          phone: s.phone,
+          email: s.email,
+          created_at: s.createdAt
+        })),
+        brandStats
       }
     });
   } catch (err) {

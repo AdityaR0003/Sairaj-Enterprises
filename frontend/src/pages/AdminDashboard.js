@@ -160,8 +160,10 @@ export default function AdminDashboard() {
   if (loading) return <div style={{ display:'flex', justifyContent:'center', padding:'80px' }}><div className="spinner" /></div>;
   if (!stats) return null;
 
-  const pieData = stats.brandStats.map((b, i) => ({ name: b.name, value: parseInt(b.total_stock) || 0 }));
-  const barData = stats.brandStats.map(b => ({ name: b.name, stock: parseInt(b.total_stock) || 0, products: parseInt(b.products) || 0 }));
+  const brandStats = stats.brandStats || [];
+  const pieData = brandStats.map((b, i) => ({ name: b.name, value: parseInt(b.total_stock) || 0 }));
+  const barData = brandStats.map(b => ({ name: b.name, stock: parseInt(b.total_stock) || 0, products: parseInt(b.products) || 0 }));
+  const recentOrders = stats.recentOrders || [];
 
   const filteredShops = (stats.shops || []).filter(s =>
     !shopSearch ||
@@ -222,7 +224,7 @@ export default function AdminDashboard() {
         {/* Recent Orders */}
         <motion.div className="glass-card-premium" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay:0.5 }} style={{ padding:'24px' }}>
           <h2 style={{ fontSize:'16px', fontWeight:700, marginBottom:'20px' }}>🕐 Recent Orders</h2>
-          {stats.recentOrders.length === 0 ? (
+          {recentOrders.length === 0 ? (
             <p style={{ color:'var(--text-muted)', textAlign:'center', padding:'30px' }}>No orders yet</p>
           ) : (
             <div style={{ overflowX:'auto', maxHeight: '400px' }}>
@@ -237,7 +239,7 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {stats.recentOrders.map(o => (
+                  {recentOrders.map(o => (
                     <tr key={o.id} className="table-row-lift">
                       <td style={{ fontWeight:600 }}>#{o.id}</td>
                       <td>{o.shop_name}</td>
