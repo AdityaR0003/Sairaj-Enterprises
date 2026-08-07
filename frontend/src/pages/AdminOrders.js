@@ -68,7 +68,7 @@ function OrderDetailModal({ order, onClose, onRefresh }) {
       toast.error('Please select a product to add');
       return;
     }
-    const stockItem = availableStock.find(s => s.id === parseInt(selectedStockId));
+    const stockItem = availableStock.find(s => String(s.id) === String(selectedStockId));
     if (!stockItem) return;
 
     const existingIdx = items.findIndex(i => i.stock_id === stockItem.id);

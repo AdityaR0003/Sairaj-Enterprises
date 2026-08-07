@@ -6,7 +6,8 @@ const authMiddleware = (req, res, next) => {
     return res.status(401).json({ success: false, message: 'Access denied. No token provided.' });
   }
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const secret = process.env.JWT_SECRET || 'secret_key';
+    const decoded = jwt.verify(token, secret);
     req.user = decoded;
     next();
   } catch (err) {
@@ -25,7 +26,7 @@ const adminMiddleware = (req, res, next) => {
 
 const shopOwnerMiddleware = (req, res, next) => {
   authMiddleware(req, res, () => {
-    if (req.user.role !== 'shop_owner' && req.user.role !== 'admin') {
+    if (req.user.role !== 'shop' && req.user.role !== 'shop_owner' && req.user.role !== 'admin') {
       return res.status(403).json({ success: false, message: 'Shop owner access required.' });
     }
     next();

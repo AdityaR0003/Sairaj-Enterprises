@@ -10,7 +10,8 @@ const adminLogin = async (req, res) => {
     if (!username || !password) {
       return res.status(400).json({ success: false, message: 'Username and password required' });
     }
-    const admin = await Admin.findOne({ username });
+    const cleanUser = username.trim().toLowerCase();
+    const admin = await Admin.findOne({ username: new RegExp(`^${cleanUser}$`, 'i') });
     if (!admin) {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
@@ -19,11 +20,11 @@ const adminLogin = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
     const token = jwt.sign(
-      { id: admin._id, username: admin.username, role: 'admin' },
+      { id: admin._id.toString(), username: admin.username, role: 'admin' },
       process.env.JWT_SECRET || 'secret_key',
       { expiresIn: '24h' }
     );
-    res.json({ success: true, token, user: { id: admin._id, username: admin.username, role: 'admin' } });
+    res.json({ success: true, token, user: { id: admin._id.toString(), username: admin.username, role: 'admin' } });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
@@ -38,18 +39,22 @@ const shopOwnerLogin = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Shop/Owner name and password required' });
     }
 
-    const regex = new RegExp(`^${identifier.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i');
-    const shops = await ShopOwner.find({
-      $or: [{ owner_name: regex }, { shop_name: regex }],
-      is_active: true
-    });
+    const cleanId = identifier.toLowerCase();
+    const shops = await ShopOwner.find({ is_active: true });
 
-    if (shops.length === 0) {
+    const matchedCandidates = shops.filter(s =>
+      (s.owner_name && s.owner_name.trim().toLowerCase() === cleanId) ||
+      (s.shop_name && s.shop_name.trim().toLowerCase() === cleanId) ||
+      (s.owner_name && s.owner_name.trim().toLowerCase().includes(cleanId)) ||
+      (s.shop_name && s.shop_name.trim().toLowerCase().includes(cleanId))
+    );
+
+    if (matchedCandidates.length === 0) {
       return res.status(401).json({ success: false, message: 'Shop owner account not found. Please register first.' });
     }
 
     let matchedShop = null;
-    for (const shop of shops) {
+    for (const shop of matchedCandidates) {
       if (shop.password) {
         const isMatch = await bcrypt.compare(password, shop.password);
         if (isMatch) { matchedShop = shop; break; }
@@ -61,7 +66,7 @@ const shopOwnerLogin = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { id: matchedShop._id, shop_name: matchedShop.shop_name, owner_name: matchedShop.owner_name, role: 'shop' },
+      { id: matchedShop._id.toString(), shop_name: matchedShop.shop_name, owner_name: matchedShop.owner_name, role: 'shop' },
       process.env.JWT_SECRET || 'secret_key',
       { expiresIn: '24h' }
     );
@@ -70,7 +75,7 @@ const shopOwnerLogin = async (req, res) => {
       success: true,
       token,
       user: {
-        id: matchedShop._id,
+        id: matchedShop._id.toString(),
         shop_name: matchedShop.shop_name,
         owner_name: matchedShop.owner_name,
         shop_location: matchedShop.shop_location,
@@ -86,27 +91,38 @@ const shopOwnerLogin = async (req, res) => {
 const registerShopOwner = async (req, res) => {
   try {
     const { shop_name, owner_name, shop_location, phone, email, password } = req.body;
-    if (!shop_name || !owner_name || !shop_location || !password) {
-      return res.status(400).json({ success: false, message: 'Required fields missing' });
+    if (!shop_name || !owner_name || !password) {
+      return res.status(400).json({ success: false, message: 'Shop Name, Owner Name, and Password required' });
     }
 
-    const existing = await ShopOwner.findOne({ owner_name: new RegExp(`^${owner_name.trim()}$`, 'i') });
+    const cleanOwner = owner_name.trim();
+    const cleanShop = shop_name.trim();
+
+    const existing = await ShopOwner.findOne({
+      $or: [
+        { owner_name: new RegExp(`^${cleanOwner.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') },
+        { shop_name: new RegExp(`^${cleanShop.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') }
+      ],
+      is_active: true
+    });
+
     if (existing) {
-      return res.status(400).json({ success: false, message: 'A shop with this owner name already exists' });
+      return res.status(400).json({ success: false, message: 'A shop or owner with this name is already registered' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const shop = await ShopOwner.create({
-      shop_name: shop_name.trim(),
-      owner_name: owner_name.trim(),
-      shop_location: shop_location.trim(),
-      phone: phone || '',
-      email: email || '',
-      password: hashedPassword
+      shop_name: cleanShop,
+      owner_name: cleanOwner,
+      shop_location: (shop_location || 'Not Specified').trim(),
+      phone: (phone || '').trim(),
+      email: (email || '').trim(),
+      password: hashedPassword,
+      is_active: true
     });
 
     const token = jwt.sign(
-      { id: shop._id, shop_name: shop.shop_name, owner_name: shop.owner_name, role: 'shop' },
+      { id: shop._id.toString(), shop_name: shop.shop_name, owner_name: shop.owner_name, role: 'shop' },
       process.env.JWT_SECRET || 'secret_key',
       { expiresIn: '24h' }
     );
@@ -116,7 +132,7 @@ const registerShopOwner = async (req, res) => {
       message: 'Registration successful',
       token,
       user: {
-        id: shop._id,
+        id: shop._id.toString(),
         shop_name: shop.shop_name,
         owner_name: shop.owner_name,
         shop_location: shop.shop_location,
@@ -135,7 +151,7 @@ const getShopOwners = async (req, res) => {
     res.json({
       success: true,
       data: shops.map(s => ({
-        id: s._id,
+        id: s._id.toString(),
         shop_name: s.shop_name,
         owner_name: s.owner_name,
         shop_location: s.shop_location,

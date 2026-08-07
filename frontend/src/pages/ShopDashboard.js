@@ -31,7 +31,7 @@ function StatCard({ icon, label, value, color }) {
 }
 
 function ProductCard({ item, cart, onAdd, onRemove, idx }) {
-  const inCart = cart.find(c => c.stock_id === item.id);
+  const inCart = cart.find(c => String(c.stock_id) === String(item.id));
   const isLow = item.quantity <= item.low_stock_threshold;
   const img = item.image_url || CLOCK_IMAGES[idx % CLOCK_IMAGES.length];
 
@@ -77,7 +77,7 @@ function ProductCard({ item, cart, onAdd, onRemove, idx }) {
 
 function CartModal({ cart, stock, onClose, onConfirm, loading }) {
   const total = cart.reduce((s, c) => {
-    const item = stock.find(x => x.id === c.stock_id);
+    const item = stock.find(x => String(x.id) === String(c.stock_id));
     return s + (item?.distributor_price || 0) * c.quantity;
   }, 0);
 
@@ -88,7 +88,7 @@ function CartModal({ cart, stock, onClose, onConfirm, loading }) {
         <h2 style={{ fontFamily:'Playfair Display, serif', fontSize:'22px', marginBottom:'20px' }}>🛒 Your Cart</h2>
         <div style={{ flex:1, overflowY:'auto' }}>
           {cart.map(c => {
-            const item = stock.find(x => x.id === c.stock_id);
+            const item = stock.find(x => String(x.id) === String(c.stock_id));
             return (
               <div key={c.stock_id} style={{ display:'flex', alignItems:'center', gap:'14px', padding:'12px 0', borderBottom:'1px solid var(--glass-border)' }}>
                 <img src={item?.image_url || CLOCK_IMAGES[0]} alt="" style={{ width:'52px', height:'52px', borderRadius:'12px', objectFit:'cover' }} />

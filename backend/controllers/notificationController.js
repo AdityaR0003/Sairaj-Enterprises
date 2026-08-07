@@ -3,7 +3,7 @@ const Notification = require('../models/Notification');
 // Get Notifications (Shop Owner or Admin)
 const getNotifications = async (req, res) => {
   try {
-    const isShop = req.user.role === 'shop';
+    const isShop = req.user.role === 'shop' || req.user.role === 'shop_owner';
     const filter = isShop ? { shop_owner_id: req.user.id } : { type: 'admin' };
 
     const notifications = await Notification.find(filter).sort({ createdAt: -1 }).limit(30);
@@ -11,7 +11,7 @@ const getNotifications = async (req, res) => {
     res.json({
       success: true,
       data: notifications.map(n => ({
-        id: n._id,
+        id: n._id.toString(),
         shop_owner_id: n.shop_owner_id,
         type: n.type,
         message: n.message,
@@ -27,7 +27,7 @@ const getNotifications = async (req, res) => {
 // Mark All Notifications Read
 const markNotificationsRead = async (req, res) => {
   try {
-    const isShop = req.user.role === 'shop';
+    const isShop = req.user.role === 'shop' || req.user.role === 'shop_owner';
     const filter = isShop ? { shop_owner_id: req.user.id } : { type: 'admin' };
 
     await Notification.updateMany(filter, { is_read: true });
