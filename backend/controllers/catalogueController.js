@@ -1,72 +1,72 @@
-const { pool } = require('../config/db');
+const Catalogue = require('../models/Catalogue');
 
-// Get all catalogues
+// Get Catalogues
 const getCatalogues = async (req, res) => {
   try {
     const { search, brand } = req.query;
-    let query = 'SELECT * FROM Catalogues WHERE 1=1';
-    const params = [];
+    const filter = {};
 
+    if (brand) filter.brand_name = new RegExp(brand, 'i');
     if (search) {
-      query += ' AND (title LIKE ? OR brand_name LIKE ?)';
-      params.push(`%${search}%`, `%${search}%`);
-    }
-    if (brand) {
-      query += ' AND brand_name = ?';
-      params.push(brand);
+      filter.$or = [
+        { title: new RegExp(search, 'i') },
+        { brand_name: new RegExp(search, 'i') }
+      ];
     }
 
-    query += ' ORDER BY created_at DESC';
-    const [catalogues] = await pool.execute(query, params);
-    res.json({ success: true, data: catalogues });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Server error', error: err.message });
-  }
-};
+    const catalogues = await Catalogue.find(filter).sort({ createdAt: -1 });
 
-// Add new catalogue (Admin only)
-const addCatalogue = async (req, res) => {
-  try {
-    const { title, brand_name, file_url, file_name } = req.body;
-    if (!title || !brand_name || !file_url) {
-      return res.status(400).json({ success: false, message: 'Title, brand name, and PDF file are required' });
-    }
-
-    const [result] = await pool.execute(
-      'INSERT INTO Catalogues (title, brand_name, file_url, file_name) VALUES (?, ?, ?, ?)',
-      [title.trim(), brand_name.trim(), file_url, file_name || 'catalogue.pdf']
-    );
-
-    res.status(201).json({
+    res.json({
       success: true,
-      message: 'Catalogue uploaded successfully',
-      id: result[0]?.insertId || result.insertId
+      data: catalogues.map(c => ({
+        id: c._id,
+        title: c.title,
+        brand_name: c.brand_name,
+        file_url: c.file_url,
+        file_name: c.file_name,
+        created_at: c.createdAt
+      }))
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Update catalogue (Admin only)
+// Add Catalogue
+const addCatalogue = async (req, res) => {
+  try {
+    const { title, brand_name, file_url, file_name } = req.body;
+    if (!title || !brand_name || !file_url) {
+      return res.status(400).json({ success: false, message: 'Title, Brand Name, and File URL required' });
+    }
+
+    const newCatalogue = await Catalogue.create({
+      title: title.trim(),
+      brand_name: brand_name.trim(),
+      file_url: file_url.trim(),
+      file_name: file_name ? file_name.trim() : `${brand_name.trim()}_Catalogue.pdf`
+    });
+
+    res.status(201).json({ success: true, message: 'Catalogue added successfully', data: { id: newCatalogue._id } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error', error: err.message });
+  }
+};
+
+// Update Catalogue
 const updateCatalogue = async (req, res) => {
   try {
     const { id } = req.params;
     const { title, brand_name, file_url, file_name } = req.body;
 
-    const [existing] = await pool.execute('SELECT * FROM Catalogues WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return res.status(404).json({ success: false, message: 'Catalogue not found' });
-    }
+    const updateData = {};
+    if (title) updateData.title = title.trim();
+    if (brand_name) updateData.brand_name = brand_name.trim();
+    if (file_url) updateData.file_url = file_url.trim();
+    if (file_name) updateData.file_name = file_name.trim();
 
-    const updatedTitle = title ? title.trim() : existing[0].title;
-    const updatedBrand = brand_name ? brand_name.trim() : existing[0].brand_name;
-    const updatedFileUrl = file_url || existing[0].file_url;
-    const updatedFileName = file_name || existing[0].file_name;
-
-    await pool.execute(
-      'UPDATE Catalogues SET title = ?, brand_name = ?, file_url = ?, file_name = ? WHERE id = ?',
-      [updatedTitle, updatedBrand, updatedFileUrl, updatedFileName, id]
-    );
+    const updated = await Catalogue.findByIdAndUpdate(id, updateData, { new: true });
+    if (!updated) return res.status(404).json({ success: false, message: 'Catalogue not found' });
 
     res.json({ success: true, message: 'Catalogue updated successfully' });
   } catch (err) {
@@ -74,16 +74,13 @@ const updateCatalogue = async (req, res) => {
   }
 };
 
-// Delete catalogue (Admin only)
+// Delete Catalogue
 const deleteCatalogue = async (req, res) => {
   try {
     const { id } = req.params;
-    const [existing] = await pool.execute('SELECT id FROM Catalogues WHERE id = ?', [id]);
-    if (existing.length === 0) {
-      return res.status(404).json({ success: false, message: 'Catalogue not found' });
-    }
+    const deleted = await Catalogue.findByIdAndDelete(id);
+    if (!deleted) return res.status(404).json({ success: false, message: 'Catalogue not found' });
 
-    await pool.execute('DELETE FROM Catalogues WHERE id = ?', [id]);
     res.json({ success: true, message: 'Catalogue deleted successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });

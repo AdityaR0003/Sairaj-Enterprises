@@ -1,311 +1,284 @@
-const { pool } = require('../config/db');
+const Order = require('../models/Order');
+const Stock = require('../models/Stock');
+const ShopOwner = require('../models/ShopOwner');
+const Notification = require('../models/Notification');
 
-// Place an order (Shop Owner)
+// Place Order (Shop Owner)
 const placeOrder = async (req, res) => {
-  const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
-    const { items, notes } = req.body; // items: [{stock_id, quantity}]
     const shop_owner_id = req.user.id;
+    const { items, notes } = req.body; // Array of { stock_id, quantity }
 
-    if (!items || items.length === 0) {
-      await conn.rollback();
-      return res.status(400).json({ success: false, message: 'Order items are required' });
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: 'Order must contain at least one item' });
+    }
+
+    const shop = await ShopOwner.findById(shop_owner_id);
+    if (!shop) {
+      return res.status(404).json({ success: false, message: 'Shop owner not found' });
     }
 
     let totalAmount = 0;
-    const itemDetails = [];
+    const orderItems = [];
 
     for (const item of items) {
-      const [stockRows] = await conn.execute('SELECT * FROM Stock WHERE id = ? AND is_active = TRUE', [item.stock_id]);
-      if (stockRows.length === 0) {
-        await conn.rollback();
+      const stockItem = await Stock.findOne({ _id: item.stock_id, is_active: true });
+      if (!stockItem) {
         return res.status(400).json({ success: false, message: `Stock item ${item.stock_id} not found` });
       }
-      const stock = stockRows[0];
-      const pricePerUnit = parseFloat(item.price_per_unit) || stock.distributor_price || 0;
+      const pricePerUnit = parseFloat(item.price_per_unit) || stockItem.distributor_price || stockItem.mrp || 0;
       const total = pricePerUnit * item.quantity;
       totalAmount += total;
-      itemDetails.push({ stock_id: item.stock_id, quantity: item.quantity, price_per_unit: pricePerUnit, total_price: total });
+      orderItems.push({
+        stock_id: stockItem._id,
+        model_name: stockItem.model_name,
+        brand_name: stockItem.brand_name || '',
+        image_url: stockItem.image_url || '',
+        quantity: item.quantity,
+        price_per_unit: pricePerUnit,
+        total_price: total
+      });
     }
 
-    const [orderResult] = await conn.execute(
-      'INSERT INTO Orders (shop_owner_id, total_amount, notes) VALUES (?, ?, ?)',
-      [shop_owner_id, totalAmount, notes || '']
-    );
-    const orderId = orderResult.insertId;
+    const order = await Order.create({
+      shop_owner_id: shop._id,
+      shop_name: shop.shop_name,
+      shop_location: shop.shop_location,
+      total_amount: totalAmount,
+      notes: notes || '',
+      items: orderItems
+    });
 
-    for (const item of itemDetails) {
-      await conn.execute(
-        'INSERT INTO OrderItems (order_id, stock_id, quantity, price_per_unit, total_price) VALUES (?, ?, ?, ?, ?)',
-        [orderId, item.stock_id, item.quantity, item.price_per_unit, item.total_price]
-      );
-    }
+    // Notify Admin of new order
+    await Notification.create({
+      type: 'admin',
+      message: `New Order #${order._id.toString().slice(-4).toUpperCase()} received from ${shop.shop_name} (₹${totalAmount.toLocaleString()})`
+    });
 
-    // Insert notification for Admin
-    const [shopRows] = await conn.execute('SELECT shop_name FROM ShopOwners WHERE id = ?', [shop_owner_id]);
-    const shopName = shopRows[0]?.shop_name || 'Shop Owner';
-    const adminMsg = `🛒 New Order #${orderId} placed by ${shopName} for ₹${parseFloat(totalAmount).toLocaleString()}`;
-    await conn.execute(
-      'INSERT INTO Notifications (shop_owner_id, message, type, is_read) VALUES (NULL, ?, ?, 0)',
-      [adminMsg, 'admin']
-    );
-
-    await conn.commit();
-    res.status(201).json({ success: true, message: 'Order placed successfully', order_id: orderId });
+    res.status(201).json({
+      success: true,
+      message: 'Order placed successfully',
+      order_id: order._id
+    });
   } catch (err) {
-    console.error('placeOrder error:', err);
-    await conn.rollback();
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
-  } finally {
-    conn.release();
   }
 };
 
-// Get orders for shop owner
+// Get My Orders (Shop Owner)
 const getMyOrders = async (req, res) => {
   try {
     const shop_owner_id = req.user.id;
-    const [orders] = await pool.execute(
-      'SELECT o.*, s.shop_name FROM Orders o JOIN ShopOwners s ON o.shop_owner_id = s.id WHERE o.shop_owner_id = ? ORDER BY o.created_at DESC',
-      [shop_owner_id]
-    );
-    for (const order of orders) {
-      const [items] = await pool.execute(
-        'SELECT oi.*, st.model_name, st.image_url, b.name as brand_name FROM OrderItems oi JOIN Stock st ON oi.stock_id = st.id JOIN Brands b ON st.brand_id = b.id WHERE oi.order_id = ?',
-        [order.id]
-      );
-      order.items = items;
-    }
-    res.json({ success: true, data: orders });
+    const orders = await Order.find({ shop_owner_id }).sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      data: orders.map(o => ({
+        id: o._id,
+        shop_owner_id: o.shop_owner_id,
+        shop_name: o.shop_name,
+        shop_location: o.shop_location,
+        total_amount: o.total_amount,
+        status: o.status,
+        notes: o.notes,
+        created_at: o.createdAt,
+        items: o.items.map(i => ({
+          id: i._id,
+          stock_id: i.stock_id,
+          model_name: i.model_name,
+          brand_name: i.brand_name,
+          image_url: i.image_url,
+          quantity: i.quantity,
+          price_per_unit: i.price_per_unit,
+          total_price: i.total_price
+        }))
+      }))
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Get all orders (Admin)
+// Get All Orders (Admin)
 const getAllOrders = async (req, res) => {
   try {
     const { status, search, date_from, date_to } = req.query;
-    let query = 'SELECT o.*, s.shop_name, s.shop_location FROM Orders o JOIN ShopOwners s ON o.shop_owner_id = s.id WHERE 1=1';
-    const params = [];
-    if (status) { query += ' AND o.status = ?'; params.push(status); }
-    if (search) { query += ' AND (s.shop_name LIKE ? OR s.shop_location LIKE ?)'; params.push(`%${search}%`, `%${search}%`); }
-    if (date_from) { query += ' AND DATE(o.created_at) >= ?'; params.push(date_from); }
-    if (date_to) { query += ' AND DATE(o.created_at) <= ?'; params.push(date_to); }
-    query += ' ORDER BY o.created_at DESC';
-    const [orders] = await pool.execute(query, params);
-    for (const order of orders) {
-      const [items] = await pool.execute(
-        'SELECT oi.*, st.model_name, st.image_url, b.name as brand_name FROM OrderItems oi JOIN Stock st ON oi.stock_id = st.id JOIN Brands b ON st.brand_id = b.id WHERE oi.order_id = ?',
-        [order.id]
-      );
-      order.items = items;
+    const filter = {};
+
+    if (status) filter.status = status;
+    if (search) {
+      filter.$or = [
+        { shop_name: new RegExp(search, 'i') },
+        { shop_location: new RegExp(search, 'i') }
+      ];
     }
-    res.json({ success: true, data: orders });
+    if (date_from || date_to) {
+      filter.createdAt = {};
+      if (date_from) filter.createdAt.$gte = new Date(date_from);
+      if (date_to) filter.createdAt.$lte = new Date(date_to);
+    }
+
+    const orders = await Order.find(filter).sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      data: orders.map(o => ({
+        id: o._id,
+        shop_owner_id: o.shop_owner_id,
+        shop_name: o.shop_name,
+        shop_location: o.shop_location,
+        total_amount: o.total_amount,
+        status: o.status,
+        notes: o.notes,
+        created_at: o.createdAt,
+        items: o.items.map(i => ({
+          id: i._id,
+          stock_id: i.stock_id,
+          model_name: i.model_name,
+          brand_name: i.brand_name,
+          image_url: i.image_url,
+          quantity: i.quantity,
+          price_per_unit: i.price_per_unit,
+          total_price: i.total_price
+        }))
+      }))
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Update order status (Admin)
+// Update Order Status (Admin)
 const updateOrderStatus = async (req, res) => {
-  const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
     const { id } = req.params;
-    const { status, items: updatedItems } = req.body;
+    const { status } = req.body; // 'approved' | 'rejected' | 'pending'
+
     if (!['pending', 'approved', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid status' });
     }
-    const [orderRows] = await conn.execute('SELECT * FROM Orders WHERE id = ?', [id]);
-    if (orderRows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
-    }
-    const order = orderRows[0];
-    
+
+    const order = await Order.findById(id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+
+    // Deduct stock if status changing to approved
     if (status === 'approved' && order.status !== 'approved') {
-      const [items] = await conn.execute('SELECT * FROM OrderItems WHERE order_id = ?', [id]);
-      let newTotalAmount = 0;
-      for (const item of items) {
-        let finalQuantity = item.quantity;
-        if (updatedItems) {
-          const ui = updatedItems.find(u => u.id === item.id);
-          if (ui && ui.quantity !== undefined) {
-            finalQuantity = parseInt(ui.quantity);
-          }
-        }
-        
-        const newTotalPrice = item.price_per_unit * finalQuantity;
-        newTotalAmount += newTotalPrice;
-
-        if (finalQuantity !== item.quantity) {
-          await conn.execute('UPDATE OrderItems SET quantity = ?, total_price = ? WHERE id = ?', [finalQuantity, newTotalPrice, item.id]);
-        }
-
-        if (finalQuantity > 0) {
-          await conn.execute('UPDATE Stock SET quantity = quantity - ? WHERE id = ?', [finalQuantity, item.stock_id]);
-        }
+      for (const item of order.items) {
+        await Stock.findByIdAndUpdate(item.stock_id, { $inc: { quantity: -item.quantity } });
       }
-      
-      await conn.execute('UPDATE Orders SET status = ?, total_amount = ? WHERE id = ?', [status, newTotalAmount, id]);
-    } else {
-      await conn.execute('UPDATE Orders SET status = ? WHERE id = ?', [status, id]);
     }
 
-    const msg = `Your order #${id} has been ${status}.`;
-    await conn.execute('INSERT INTO Notifications (shop_owner_id, message) VALUES (?, ?)', [order.shop_owner_id, msg]);
+    order.status = status;
+    await order.save();
 
-    await conn.commit();
+    // Notify Shop Owner
+    await Notification.create({
+      shop_owner_id: order.shop_owner_id,
+      type: 'shop',
+      message: `Your order #${order._id.toString().slice(-4).toUpperCase()} has been ${status}.`
+    });
+
     res.json({ success: true, message: `Order ${status} successfully` });
   } catch (err) {
-    await conn.rollback();
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
-  } finally {
-    conn.release();
   }
 };
 
-// Cancel order (Shop Owner - only pending)
+// Cancel Order (Shop Owner)
 const cancelOrder = async (req, res) => {
   try {
     const { id } = req.params;
     const shop_owner_id = req.user.id;
-    const [rows] = await pool.execute('SELECT * FROM Orders WHERE id = ? AND shop_owner_id = ?', [id, shop_owner_id]);
-    if (rows.length === 0) return res.status(404).json({ success: false, message: 'Order not found' });
-    if (rows[0].status !== 'pending') return res.status(400).json({ success: false, message: 'Only pending orders can be cancelled' });
-    await pool.execute('UPDATE Orders SET status = ? WHERE id = ?', ['rejected', id]);
+    const order = await Order.findOne({ _id: id, shop_owner_id });
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+    if (order.status !== 'pending') return res.status(400).json({ success: false, message: 'Only pending orders can be cancelled' });
+
+    order.status = 'rejected';
+    await order.save();
+
     res.json({ success: true, message: 'Order cancelled successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Update order items (Admin)
+// Update Order Items (Admin)
 const updateOrderItems = async (req, res) => {
-  const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
     const { id } = req.params;
-    const { items } = req.body; // Array of { id?, stock_id, quantity, price_per_unit }
+    const { items } = req.body; // Array of { stock_id, quantity, price_per_unit }
 
     if (!Array.isArray(items)) {
-      await conn.rollback();
       return res.status(400).json({ success: false, message: 'Invalid items array' });
     }
 
-    const [orderRows] = await conn.execute('SELECT * FROM Orders WHERE id = ?', [id]);
-    if (orderRows.length === 0) {
-      await conn.rollback();
-      return res.status(404).json({ success: false, message: 'Order not found' });
-    }
-    const order = orderRows[0];
+    const order = await Order.findById(id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
 
-    const [existingItems] = await conn.execute('SELECT * FROM OrderItems WHERE order_id = ?', [id]);
-    const existingItemsMap = new Map();
-    existingItems.forEach(item => existingItemsMap.set(item.id, item));
-
-    const updatedItemIds = new Set();
     let newTotalAmount = 0;
+    const newItems = [];
 
     for (const item of items) {
-      const stockId = parseInt(item.stock_id);
       const qty = parseInt(item.quantity) || 0;
-      const price = parseFloat(item.price_per_unit) || 0;
+      if (qty <= 0) continue;
+
+      const stockItem = await Stock.findById(item.stock_id);
+      const price = parseFloat(item.price_per_unit) || stockItem?.distributor_price || stockItem?.mrp || 0;
       const totalPrice = price * qty;
-
-      if (qty <= 0) continue; // Skip items with 0 quantity (deleted)
-
-      if (item.id && existingItemsMap.has(parseInt(item.id))) {
-        const itemId = parseInt(item.id);
-        updatedItemIds.add(itemId);
-        const oldItem = existingItemsMap.get(itemId);
-
-        // Differential stock update if already approved
-        if (order.status === 'approved') {
-          const qtyDiff = qty - oldItem.quantity;
-          if (qtyDiff > 0) {
-            await conn.execute('UPDATE Stock SET quantity = quantity - ? WHERE id = ?', [qtyDiff, stockId]);
-          } else if (qtyDiff < 0) {
-            await conn.execute('UPDATE Stock SET quantity = quantity + ? WHERE id = ?', [Math.abs(qtyDiff), stockId]);
-          }
-        }
-
-        await conn.execute(
-          'UPDATE OrderItems SET quantity = ?, price_per_unit = ?, total_price = ? WHERE id = ?',
-          [qty, price, totalPrice, itemId]
-        );
-      } else {
-        // New item added to existing order
-        if (order.status === 'approved') {
-          await conn.execute('UPDATE Stock SET quantity = quantity - ? WHERE id = ?', [qty, stockId]);
-        }
-
-        const [insertRes] = await conn.execute(
-          'INSERT INTO OrderItems (order_id, stock_id, quantity, price_per_unit, total_price) VALUES (?, ?, ?, ?, ?)',
-          [id, stockId, qty, price, totalPrice]
-        );
-        if (insertRes && insertRes[0]?.insertId) {
-          updatedItemIds.add(insertRes[0].insertId);
-        }
-      }
-
       newTotalAmount += totalPrice;
+
+      newItems.push({
+        stock_id: item.stock_id,
+        model_name: stockItem?.model_name || item.model_name || 'Stock Item',
+        brand_name: stockItem?.brand_name || item.brand_name || '',
+        image_url: stockItem?.image_url || item.image_url || '',
+        quantity: qty,
+        price_per_unit: price,
+        total_price: totalPrice
+      });
     }
 
-    // Delete items removed by admin
-    for (const [existingId, oldItem] of existingItemsMap.entries()) {
-      if (!updatedItemIds.has(existingId)) {
-        if (order.status === 'approved') {
-          await conn.execute('UPDATE Stock SET quantity = quantity + ? WHERE id = ?', [oldItem.quantity, oldItem.stock_id]);
-        }
-        await conn.execute('DELETE FROM OrderItems WHERE id = ?', [existingId]);
-      }
-    }
+    order.items = newItems;
+    order.total_amount = newTotalAmount;
+    await order.save();
 
-    await conn.execute('UPDATE Orders SET total_amount = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [newTotalAmount, id]);
-
-    await conn.commit();
-    res.json({ success: true, message: 'Order items updated successfully', total_amount: newTotalAmount });
+    res.json({ success: true, message: 'Order items updated successfully' });
   } catch (err) {
-    await conn.rollback();
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
-  } finally {
-    conn.release();
   }
 };
 
-// Dashboard stats (Admin)
-const getDashboardStats = async (req, res) => {
+// Get Dashboard Analytics (Admin)
+const getDashboard = async (req, res) => {
   try {
-    const [[totalOrders]] = await pool.execute('SELECT COUNT(*) as count FROM Orders');
-    const [[pendingOrders]] = await pool.execute("SELECT COUNT(*) as count FROM Orders WHERE status = 'pending'");
-    const [[approvedOrders]] = await pool.execute("SELECT COUNT(*) as count FROM Orders WHERE status = 'approved'");
-    const [[totalShops]] = await pool.execute('SELECT COUNT(*) as count FROM ShopOwners WHERE is_active = TRUE');
-    const [[lowStock]] = await pool.execute('SELECT COUNT(*) as count FROM Stock WHERE quantity <= low_stock_threshold AND is_active = TRUE');
-    const [brandStats] = await pool.execute(`
-      SELECT b.name, SUM(s.quantity) as total_stock, COUNT(s.id) as products
-      FROM Brands b LEFT JOIN Stock s ON b.id = s.brand_id AND s.is_active = TRUE
-      WHERE b.is_active = TRUE GROUP BY b.id, b.name ORDER BY b.name
-    `);
-    const [recentOrders] = await pool.execute(
-      'SELECT o.*, sh.shop_name FROM Orders o JOIN ShopOwners sh ON o.shop_owner_id = sh.id ORDER BY o.created_at DESC LIMIT 5'
-    );
-    const [shops] = await pool.execute(
-      'SELECT id, shop_name, owner_name, phone, shop_location FROM ShopOwners WHERE is_active = TRUE ORDER BY created_at DESC'
-    );
-    
+    const totalOrders = await Order.countDocuments();
+    const pendingOrders = await Order.countDocuments({ status: 'pending' });
+    const approvedOrders = await Order.countDocuments({ status: 'approved' });
+    const totalShops = await ShopOwner.countDocuments({ is_active: true });
+
+    const revenueResult = await Order.aggregate([
+      { $match: { status: 'approved' } },
+      { $group: { _id: null, total: { $sum: '$total_amount' } } }
+    ]);
+    const totalRevenue = revenueResult[0]?.total || 0;
+
+    const recentOrders = await Order.find().sort({ createdAt: -1 }).limit(5);
+
     res.json({
       success: true,
       data: {
-        totalOrders: totalOrders.count,
-        pendingOrders: pendingOrders.count,
-        approvedOrders: approvedOrders.count,
-        totalShops: totalShops.count,
-        lowStockItems: lowStock.count,
-        brandStats,
-        recentOrders,
-        shops
+        totalOrders,
+        pendingOrders,
+        approvedOrders,
+        totalShops,
+        totalRevenue,
+        recentOrders: recentOrders.map(o => ({
+          id: o._id,
+          shop_name: o.shop_name,
+          total_amount: o.total_amount,
+          status: o.status,
+          created_at: o.createdAt
+        }))
       }
     });
   } catch (err) {
@@ -313,4 +286,4 @@ const getDashboardStats = async (req, res) => {
   }
 };
 
-module.exports = { placeOrder, getMyOrders, getAllOrders, updateOrderStatus, updateOrderItems, cancelOrder, getDashboardStats };
+module.exports = { placeOrder, getMyOrders, getAllOrders, updateOrderStatus, cancelOrder, updateOrderItems, getDashboard };

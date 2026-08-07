@@ -1,46 +1,51 @@
-const { pool } = require('../config/db');
+const Notification = require('../models/Notification');
 
-// Get all notifications for admin or shop owner
+// Get Notifications (Shop Owner or Admin)
 const getNotifications = async (req, res) => {
   try {
-    let query = '';
-    let params = [];
-    if (req.user && req.user.role === 'admin') {
-      query = "SELECT * FROM Notifications WHERE type = 'admin' OR shop_owner_id IS NULL ORDER BY created_at DESC LIMIT 50";
-    } else {
-      query = "SELECT * FROM Notifications WHERE shop_owner_id = ? AND (type = 'shop' OR type IS NULL) ORDER BY created_at DESC LIMIT 50";
-      params.push(req.user.id);
-    }
-    const [notifications] = await pool.execute(query, params);
-    res.json({ success: true, data: notifications });
+    const isShop = req.user.role === 'shop';
+    const filter = isShop ? { shop_owner_id: req.user.id } : { type: 'admin' };
+
+    const notifications = await Notification.find(filter).sort({ createdAt: -1 }).limit(30);
+
+    res.json({
+      success: true,
+      data: notifications.map(n => ({
+        id: n._id,
+        shop_owner_id: n.shop_owner_id,
+        type: n.type,
+        message: n.message,
+        is_read: n.is_read ? 1 : 0,
+        created_at: n.createdAt
+      }))
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Mark notifications as read for admin or shop owner
-const markAsRead = async (req, res) => {
+// Mark All Notifications Read
+const markNotificationsRead = async (req, res) => {
   try {
-    if (req.user && req.user.role === 'admin') {
-      await pool.execute("UPDATE Notifications SET is_read = 1 WHERE type = 'admin' OR shop_owner_id IS NULL");
-    } else {
-      await pool.execute("UPDATE Notifications SET is_read = 1 WHERE shop_owner_id = ? AND (type = 'shop' OR type IS NULL)", [req.user.id]);
-    }
+    const isShop = req.user.role === 'shop';
+    const filter = isShop ? { shop_owner_id: req.user.id } : { type: 'admin' };
+
+    await Notification.updateMany(filter, { is_read: true });
     res.json({ success: true, message: 'Notifications marked as read' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-// Mark single notification as read
-const markSingleAsRead = async (req, res) => {
+// Mark Single Notification Read
+const markSingleNotificationRead = async (req, res) => {
   try {
     const { id } = req.params;
-    await pool.execute("UPDATE Notifications SET is_read = 1 WHERE id = ?", [id]);
+    await Notification.findByIdAndUpdate(id, { is_read: true });
     res.json({ success: true, message: 'Notification marked as read' });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
   }
 };
 
-module.exports = { getNotifications, markAsRead, markSingleAsRead };
+module.exports = { getNotifications, markNotificationsRead, markSingleNotificationRead };
