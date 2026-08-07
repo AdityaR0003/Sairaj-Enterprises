@@ -21,7 +21,11 @@ app.use('/api/orders', require('./routes/orders'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/catalogues', require('./routes/catalogues'));
 
-// Health check
+// Root & Health check
+app.get('/', (req, res) => {
+  res.json({ success: true, message: '🚀 Sairaj Enterprises API is live and running!', timestamp: new Date() });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ success: true, message: 'Sairaj Enterprises API is running!', timestamp: new Date() });
 });
