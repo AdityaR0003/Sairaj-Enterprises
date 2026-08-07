@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
 import { useAuth } from '../hooks/useAuth';
 import { getNotifications, markNotificationsRead, markSingleNotificationRead } from '../services/api';
 import RealClock from './RealClock';
@@ -21,6 +22,15 @@ export default function AdminLayout() {
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Strict Protection: Redirect non-admin users immediately
+  useEffect(() => {
+    if (!user || user.role !== 'admin') {
+      toast.error('Access Restricted: Admin credentials required');
+      logout();
+      navigate('/', { replace: true });
+    }
+  }, [user, logout, navigate]);
+
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth <= 768;
@@ -32,17 +42,18 @@ export default function AdminLayout() {
   }, []);
 
   const fetchNotifs = useCallback(async () => {
+    if (!user || user.role !== 'admin') return;
     try {
       const res = await getNotifications();
       setNotifications(res.data.data || []);
     } catch (err) {
       console.error('Failed to fetch notifications', err);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     fetchNotifs();
-    const interval = setInterval(fetchNotifs, 12000); // Auto-refresh every 12s
+    const interval = setInterval(fetchNotifs, 12000);
     return () => clearInterval(interval);
   }, [fetchNotifs]);
 
@@ -68,8 +79,12 @@ export default function AdminLayout() {
     navigate('/admin/orders');
   };
 
-  const handleLogout = () => { logout(); navigate('/'); };
+  const handleLogout = () => { logout(); navigate('/', { replace: true }); };
   const unreadCount = notifications.filter(n => !n.is_read).length;
+
+  if (!user || user.role !== 'admin') {
+    return null;
+  }
 
   const sidebarContent = (
     <>
@@ -270,4 +285,3 @@ export default function AdminLayout() {
     </div>
   );
 }
-
