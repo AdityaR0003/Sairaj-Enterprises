@@ -3,8 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { getAllOrders, updateOrderStatus, updateOrderItems, getStock } from '../services/api';
 
-const CLOCK_IMAGES = ['https://images.unsplash.com/photo-1563861826100-9cb868fdbe1c?w=80&q=80','https://images.unsplash.com/photo-1508057198894-247b23fe5ade?w=80&q=80'];
-
 function OrderDetailModal({ order, onClose, onRefresh }) {
   const [items, setItems] = useState([]);
   const [availableStock, setAvailableStock] = useState([]);
@@ -208,7 +206,11 @@ function OrderDetailModal({ order, onClose, onRefresh }) {
               const subtotal = item.quantity * item.price_per_unit;
               return (
                 <div key={item.id || `new-${index}`} style={{ display:'flex', alignItems:'center', gap:'12px', background:'rgba(15, 23, 42, 0.03)', borderRadius:'12px', padding:'12px', border:'1px solid rgba(15, 23, 42, 0.02)' }}>
-                  <img src={item.image_url || CLOCK_IMAGES[0]} alt="" style={{ width:'48px', height:'48px', borderRadius:'10px', objectFit:'cover' }} />
+                  {item.image_url ? (
+                    <img src={item.image_url} alt="" style={{ width:'48px', height:'48px', borderRadius:'10px', objectFit:'cover' }} />
+                  ) : (
+                    <div style={{ width:'48px', height:'48px', borderRadius:'10px', background:'var(--glass)', border:'1px solid var(--glass-border)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'20px' }}>🕐</div>
+                  )}
                   
                   <div style={{ flex: 1, minWidth: '120px' }}>
                     <p style={{ fontWeight: 600, fontSize: '14px', margin: 0 }}>{item.model_name}</p>

@@ -7,15 +7,6 @@ import RealClock from '../components/RealClock';
 
 import CataloguePage from './CataloguePage';
 
-const CLOCK_IMAGES = [
-  'https://images.unsplash.com/photo-1563861826100-9cb868fdbe1c?w=400&q=80',
-  'https://images.unsplash.com/photo-1508057198894-247b23fe5ade?w=400&q=80',
-  'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400&q=80',
-  'https://images.unsplash.com/photo-1516574187841-cb9cc2ca948b?w=400&q=80',
-  'https://images.unsplash.com/photo-1582139329536-e7284fece509?w=400&q=80',
-  'https://images.unsplash.com/photo-1524678516056-4a21bbed8f6f?w=400&q=80',
-];
-
 function StatCard({ icon, label, value, color }) {
   return (
     <motion.div className="glass-card-premium" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}
@@ -33,17 +24,23 @@ function StatCard({ icon, label, value, color }) {
 function ProductCard({ item, cart, onAdd, onRemove, idx }) {
   const inCart = cart.find(c => String(c.stock_id) === String(item.id));
   const isLow = item.quantity <= item.low_stock_threshold;
-  const img = item.image_url || CLOCK_IMAGES[idx % CLOCK_IMAGES.length];
 
   return (
     <motion.div className="glass-card-premium" initial={{ opacity:0, scale:0.9 }} animate={{ opacity:1, scale:1 }}
       transition={{ delay: idx * 0.04, type:'spring', stiffness:150, damping:20 }} whileHover={{ y:-8, boxShadow:'var(--shadow-hover)' }}
       style={{ overflow:'hidden', cursor:'default' }}>
       <div style={{ position:'relative', height:'200px', overflow:'hidden' }}>
-        <img src={img} alt={item.model_name} onError={e => { e.target.src = CLOCK_IMAGES[idx % CLOCK_IMAGES.length]; }}
-          style={{ width:'100%', height:'100%', objectFit:'cover', transition:'transform 0.4s' }}
-          onMouseEnter={e => e.target.style.transform='scale(1.08)'}
-          onMouseLeave={e => e.target.style.transform='scale(1)'} />
+        {item.image_url ? (
+          <img src={item.image_url} alt={item.model_name}
+            style={{ width:'100%', height:'100%', objectFit:'cover', transition:'transform 0.4s' }}
+            onMouseEnter={e => e.target.style.transform='scale(1.08)'}
+            onMouseLeave={e => e.target.style.transform='scale(1)'} />
+        ) : (
+          <div style={{ width:'100%', height:'100%', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(244, 63, 94, 0.08))' }}>
+            <span style={{ fontSize:'42px' }}>🕐</span>
+            <span style={{ fontSize:'12px', color:'var(--text-muted)', marginTop:'6px', fontWeight:500 }}>No Image Available</span>
+          </div>
+        )}
         <div style={{ position:'absolute', top:'10px', left:'10px', background:'rgba(15, 23, 42, 0.75)', borderRadius:'8px', padding:'4px 10px', fontSize:'11px', fontWeight:600, color:'var(--gold)', backdropFilter:'blur(8px)' }}>
           {item.brand_name}
         </div>
@@ -91,7 +88,11 @@ function CartModal({ cart, stock, onClose, onConfirm, loading }) {
             const item = stock.find(x => String(x.id) === String(c.stock_id));
             return (
               <div key={c.stock_id} style={{ display:'flex', alignItems:'center', gap:'14px', padding:'12px 0', borderBottom:'1px solid var(--glass-border)' }}>
-                <img src={item?.image_url || CLOCK_IMAGES[0]} alt="" style={{ width:'52px', height:'52px', borderRadius:'12px', objectFit:'cover' }} />
+                {item?.image_url ? (
+                  <img src={item.image_url} alt="" style={{ width:'52px', height:'52px', borderRadius:'12px', objectFit:'cover' }} />
+                ) : (
+                  <div style={{ width:'52px', height:'52px', borderRadius:'12px', background:'var(--glass)', border:'1px solid var(--glass-border)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'22px' }}>🕐</div>
+                )}
                 <div style={{ flex:1 }}>
                   <p style={{ fontSize:'13px', fontWeight:600 }}>{item?.model_name}</p>
                   <p style={{ fontSize:'11px', color:'var(--text-muted)' }}>{item?.brand_name} • ₹{item?.distributor_price?.toLocaleString()} each</p>
@@ -390,7 +391,11 @@ export default function ShopDashboard() {
                       <div style={{ display:'flex', gap:'10px', flexWrap:'wrap' }}>
                         {(order.items||[]).map(item => (
                           <div key={item.id} style={{ display:'flex', alignItems:'center', gap:'8px', background:'var(--glass-hover)', borderRadius:'10px', padding:'8px 12px' }}>
-                            <img src={item.image_url||CLOCK_IMAGES[0]} alt="" style={{ width:'32px', height:'32px', borderRadius:'8px', objectFit:'cover' }} />
+                            {item.image_url ? (
+                              <img src={item.image_url} alt="" style={{ width:'32px', height:'32px', borderRadius:'8px', objectFit:'cover' }} />
+                            ) : (
+                              <div style={{ width:'32px', height:'32px', borderRadius:'8px', background:'var(--glass)', border:'1px solid var(--glass-border)', display:'flex', alignItems:'center', justifyContent:'center', fontSize:'16px' }}>🕐</div>
+                            )}
                             <div>
                               <p style={{ fontSize:'12px', fontWeight:600 }}>{item.model_name}</p>
                               <p style={{ fontSize:'11px', color:'var(--text-muted)' }}>×{item.quantity} • ₹{parseFloat(item.total_price).toLocaleString()}</p>

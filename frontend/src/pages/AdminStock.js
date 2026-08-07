@@ -3,15 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { getStock, getBrands, addStock, updateStock, deleteStock } from '../services/api';
 
-const CLOCK_IMAGES = [
-  'https://images.unsplash.com/photo-1563861826100-9cb868fdbe1c?w=400&q=80',
-  'https://images.unsplash.com/photo-1508057198894-247b23fe5ade?w=400&q=80',
-  'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400&q=80',
-  'https://images.unsplash.com/photo-1516574187841-cb9cc2ca948b?w=400&q=80',
-  'https://images.unsplash.com/photo-1582139329536-e7284fece509?w=400&q=80',
-  'https://images.unsplash.com/photo-1524678516056-4a21bbed8f6f?w=400&q=80',
-];
-
 const EMPTY_FORM = { brand_id:'', model_name:'', mrp:'', distributor_price:'', quantity:'', low_stock_threshold:'10', image_url:'', description:'', colours:'' };
 
 function StockModal({ item, brands, onClose, onSave }) {
@@ -283,9 +274,14 @@ export default function AdminStock() {
               <motion.div key={item.id} className="glass-card" initial={{ opacity:0, scale:0.9 }} animate={{ opacity:1, scale:1 }}
                 transition={{ delay: i*0.03 }} whileHover={{ y:-6, boxShadow:'var(--shadow-hover)' }} style={{ overflow:'hidden', border: isLow ? '1px solid rgba(245, 158, 11, 0.4)' : undefined }}>
                 <div style={{ position:'relative', height:'160px', overflow:'hidden' }}>
-                  <img src={item.image_url || CLOCK_IMAGES[i % CLOCK_IMAGES.length]} alt={item.model_name}
-                    onError={e => { e.target.src = CLOCK_IMAGES[i % CLOCK_IMAGES.length]; }}
-                    style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                  {item.image_url ? (
+                    <img src={item.image_url} alt={item.model_name} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                  ) : (
+                    <div style={{ width:'100%', height:'100%', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', background:'linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(244, 63, 94, 0.08))' }}>
+                      <span style={{ fontSize:'36px' }}>🕐</span>
+                      <span style={{ fontSize:'11px', color:'var(--text-muted)', marginTop:'4px' }}>No Image</span>
+                    </div>
+                  )}
                   <div style={{ position:'absolute', top:'8px', left:'8px', background:'rgba(0,0,0,0.7)', borderRadius:'8px', padding:'3px 10px', fontSize:'10px', fontWeight:600, color:'var(--gold)' }}>{item.brand_name}</div>
                   {isLow && <div style={{ position:'absolute', top:'8px', right:'8px', background:'rgba(255,170,0,0.85)', borderRadius:'8px', padding:'3px 10px', fontSize:'10px', fontWeight:600, color:'#000' }}>⚠ Low</div>}
                 </div>
