@@ -17,7 +17,12 @@ const PrivateRoute = ({ children, role }) => {
   const { user, loading } = useAuth();
   if (loading) return <div style={{ display:'flex', height:'100vh', alignItems:'center', justifyContent:'center' }}><div className="spinner"/></div>;
   if (!user) return <Navigate to="/" />;
-  if (role && user.role !== role) return <Navigate to="/" />;
+  if (role) {
+    const uRole = user.role;
+    const isShopRole = role === 'shop_owner' || role === 'shop';
+    if (isShopRole && uRole !== 'shop' && uRole !== 'shop_owner') return <Navigate to="/" />;
+    if (role === 'admin' && uRole !== 'admin') return <Navigate to="/" />;
+  }
   return children;
 };
 

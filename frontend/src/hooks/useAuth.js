@@ -27,8 +27,11 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const isShopUser = user?.role === 'shop' || user?.role === 'shop_owner';
+  const isAdminUser = user?.role === 'admin';
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, isAdmin: user?.role === 'admin', isShop: user?.role === 'shop_owner' }}>
+    <AuthContext.Provider value={{ user, login, logout, loading, isAdmin: isAdminUser, isShop: isShopUser }}>
       {children}
     </AuthContext.Provider>
   );
