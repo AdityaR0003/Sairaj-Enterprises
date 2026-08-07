@@ -241,7 +241,7 @@ export default function AdminDashboard() {
                 <tbody>
                   {recentOrders.map(o => (
                     <tr key={o.id} className="table-row-lift">
-                      <td style={{ fontWeight:600 }}>#{o.id}</td>
+                      <td style={{ fontWeight:600 }}>#{o.order_number || o.display_id || o.id}</td>
                       <td>{o.shop_name}</td>
                       <td style={{ color:'var(--gold)', fontWeight:600 }}>₹{parseFloat(o.total_amount||0).toLocaleString()}</td>
                       <td><span className={`badge badge-${o.status}`}>{o.status}</span></td>

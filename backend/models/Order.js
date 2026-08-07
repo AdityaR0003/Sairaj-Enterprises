@@ -11,6 +11,7 @@ const OrderItemSchema = new mongoose.Schema({
 });
 
 const OrderSchema = new mongoose.Schema({
+  order_number: { type: Number, required: true, default: 1 },
   shop_owner_id: { type: mongoose.Schema.Types.ObjectId, ref: 'ShopOwner', required: true },
   shop_name: { type: String, required: true },
   shop_location: { type: String, default: '' },

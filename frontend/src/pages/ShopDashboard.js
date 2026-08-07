@@ -377,7 +377,7 @@ export default function ShopDashboard() {
                     <motion.div key={order.id} className="glass-card-premium" initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} transition={{ delay: i*0.05, type:'spring', stiffness:150, damping:20 }} style={{ padding:'20px', marginBottom: '16px' }}>
                       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:'14px', flexWrap:'wrap', gap:'10px' }}>
                         <div>
-                          <h3 style={{ fontSize:'16px', fontWeight:700 }}>Order #{order.id}</h3>
+                          <h3 style={{ fontSize:'16px', fontWeight:700 }}>Order #{order.order_number || order.display_id || order.id}</h3>
                           <p style={{ fontSize:'12px', color:'var(--text-muted)' }}>{new Date(order.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</p>
                         </div>
                         <div style={{ display:'flex', alignItems:'center', gap:'10px' }}>

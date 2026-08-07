@@ -7,7 +7,7 @@ const Notification = require('../models/Notification');
 const placeOrder = async (req, res) => {
   try {
     const shop_owner_id = req.user.id;
-    const { items, notes } = req.body; // Array of { stock_id, quantity }
+    const { items, notes } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Order must contain at least one item' });
@@ -24,7 +24,7 @@ const placeOrder = async (req, res) => {
     for (const item of items) {
       const stockItem = await Stock.findOne({ _id: item.stock_id, is_active: true });
       if (!stockItem) {
-        return res.status(400).json({ success: false, message: `Stock item ${item.stock_id} not found` });
+        return res.status(400).json({ success: false, message: `Stock item not found` });
       }
       const pricePerUnit = parseFloat(item.price_per_unit) || stockItem.distributor_price || stockItem.mrp || 0;
       const total = pricePerUnit * item.quantity;
@@ -40,7 +40,12 @@ const placeOrder = async (req, res) => {
       });
     }
 
+    // Auto-increment sequential order_number starting from 1
+    const lastOrder = await Order.findOne().sort({ order_number: -1 });
+    const nextOrderNum = (lastOrder && lastOrder.order_number) ? lastOrder.order_number + 1 : 1;
+
     const order = await Order.create({
+      order_number: nextOrderNum,
       shop_owner_id: shop._id,
       shop_name: shop.shop_name,
       shop_location: shop.shop_location,
@@ -52,13 +57,14 @@ const placeOrder = async (req, res) => {
     // Notify Admin of new order
     await Notification.create({
       type: 'admin',
-      message: `New Order #${order._id.toString().slice(-4).toUpperCase()} received from ${shop.shop_name} (₹${totalAmount.toLocaleString()})`
+      message: `New Order #${nextOrderNum} received from ${shop.shop_name} (₹${totalAmount.toLocaleString()})`
     });
 
     res.status(201).json({
       success: true,
       message: 'Order placed successfully',
-      order_id: order._id
+      order_id: order._id.toString(),
+      order_number: nextOrderNum
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error', error: err.message });
@@ -74,7 +80,9 @@ const getMyOrders = async (req, res) => {
     res.json({
       success: true,
       data: orders.map(o => ({
-        id: o._id,
+        id: o._id.toString(),
+        order_number: o.order_number,
+        display_id: o.order_number ? `${o.order_number}` : o._id.toString().slice(-4).toUpperCase(),
         shop_owner_id: o.shop_owner_id,
         shop_name: o.shop_name,
         shop_location: o.shop_location,
@@ -83,7 +91,7 @@ const getMyOrders = async (req, res) => {
         notes: o.notes,
         created_at: o.createdAt,
         items: o.items.map(i => ({
-          id: i._id,
+          id: i._id.toString(),
           stock_id: i.stock_id,
           model_name: i.model_name,
           brand_name: i.brand_name,
@@ -123,7 +131,9 @@ const getAllOrders = async (req, res) => {
     res.json({
       success: true,
       data: orders.map(o => ({
-        id: o._id,
+        id: o._id.toString(),
+        order_number: o.order_number,
+        display_id: o.order_number ? `${o.order_number}` : o._id.toString().slice(-4).toUpperCase(),
         shop_owner_id: o.shop_owner_id,
         shop_name: o.shop_name,
         shop_location: o.shop_location,
@@ -132,7 +142,7 @@ const getAllOrders = async (req, res) => {
         notes: o.notes,
         created_at: o.createdAt,
         items: o.items.map(i => ({
-          id: i._id,
+          id: i._id.toString(),
           stock_id: i.stock_id,
           model_name: i.model_name,
           brand_name: i.brand_name,
@@ -152,7 +162,7 @@ const getAllOrders = async (req, res) => {
 const updateOrderStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body; // 'approved' | 'rejected' | 'pending'
+    const { status } = req.body;
 
     if (!['pending', 'approved', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid status' });
@@ -161,7 +171,6 @@ const updateOrderStatus = async (req, res) => {
     const order = await Order.findById(id);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
 
-    // Deduct stock if status changing to approved
     if (status === 'approved' && order.status !== 'approved') {
       for (const item of order.items) {
         await Stock.findByIdAndUpdate(item.stock_id, { $inc: { quantity: -item.quantity } });
@@ -171,11 +180,11 @@ const updateOrderStatus = async (req, res) => {
     order.status = status;
     await order.save();
 
-    // Notify Shop Owner
+    // Notify Shop Owner with sequential order_number
     await Notification.create({
       shop_owner_id: order.shop_owner_id,
       type: 'shop',
-      message: `Your order #${order._id.toString().slice(-4).toUpperCase()} has been ${status}.`
+      message: `Your order #${order.order_number || order._id.toString().slice(-4).toUpperCase()} has been ${status}.`
     });
 
     res.json({ success: true, message: `Order ${status} successfully` });
@@ -206,7 +215,7 @@ const cancelOrder = async (req, res) => {
 const updateOrderItems = async (req, res) => {
   try {
     const { id } = req.params;
-    const { items } = req.body; // Array of { stock_id, quantity, price_per_unit }
+    const { items } = req.body;
 
     if (!Array.isArray(items)) {
       return res.status(400).json({ success: false, message: 'Invalid items array' });
@@ -256,7 +265,6 @@ const getDashboard = async (req, res) => {
     const approvedOrders = await Order.countDocuments({ status: 'approved' });
     const totalShops = await ShopOwner.countDocuments({ is_active: true });
 
-    // Low stock items count
     const lowStockItems = await Stock.countDocuments({
       is_active: true,
       $expr: { $lte: ['$quantity', '$low_stock_threshold'] }
@@ -271,7 +279,6 @@ const getDashboard = async (req, res) => {
     const recentOrders = await Order.find().sort({ createdAt: -1 }).limit(5);
     const shops = await ShopOwner.find({ is_active: true }).sort({ createdAt: -1 });
 
-    // Brand stats aggregation
     const brandStatsRaw = await Stock.aggregate([
       { $match: { is_active: true } },
       {
@@ -299,14 +306,16 @@ const getDashboard = async (req, res) => {
         lowStockItems,
         totalRevenue,
         recentOrders: recentOrders.map(o => ({
-          id: o._id,
+          id: o._id.toString(),
+          order_number: o.order_number,
+          display_id: o.order_number ? `${o.order_number}` : o._id.toString().slice(-4).toUpperCase(),
           shop_name: o.shop_name,
           total_amount: o.total_amount,
           status: o.status,
           created_at: o.createdAt
         })),
         shops: shops.map(s => ({
-          id: s._id,
+          id: s._id.toString(),
           shop_name: s.shop_name,
           owner_name: s.owner_name,
           shop_location: s.shop_location,

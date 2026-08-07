@@ -432,7 +432,7 @@ export default function AdminOrders() {
                     {shopOrders.map((order, i) => (
                       <motion.tr key={order.id} initial={{ opacity:0 }} animate={{ opacity:1 }} transition={{ delay:i*0.03 }}
                         className="table-row-lift" style={{ cursor:'pointer' }} onClick={() => setSelected(order)}>
-                        <td style={{ fontWeight:700 }}>#{order.id}</td>
+                        <td style={{ fontWeight:700 }}>#{order.order_number || order.display_id || order.id}</td>
                         <td style={{ color:'var(--text-muted)', fontSize:'12px' }}>{order.shop_location}</td>
                         <td>{(order.items||[]).length} item(s)</td>
                         <td style={{ color:'var(--gold)', fontWeight:700 }}>₹{parseFloat(order.total_amount||0).toLocaleString()}</td>
